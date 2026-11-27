@@ -82,7 +82,7 @@ footer{text-align:center;color:var(--muted);font-size:.8rem;padding:20px 5vw 40p
 
 <main id="grid"></main>
 <div class="empty" id="empty" hidden>Nothing here yet. Upload your first piece or draw one in the Sketch studio.</div>
-<footer>Your gallery is stored privately in this browser on this device.</footer>
+<footer>Featured art is loaded from the site's art folder and is visible to everyone. Pieces you upload here stay private to this browser.</footer>
 
 <dialog id="lb">
   <div class="lbwrap">
@@ -128,7 +128,7 @@ function openDB(){return new Promise(res=>{try{const r=indexedDB.open('graphite-
 function dbAll(){return new Promise(res=>{if(!db)return res([]);try{const q=db.transaction('items').objectStore('items').getAll();q.onsuccess=()=>res(q.result||[]);q.onerror=()=>res([])}catch(e){res([])}})}
 function dbPut(it){if(!db)return;try{db.transaction('items','readwrite').objectStore('items').put(it)}catch(e){}}
 function dbDel(id){if(!db)return;try{db.transaction('items','readwrite').objectStore('items').delete(id)}catch(e){}}
-function url(it){return urls[it.id]||(urls[it.id]=URL.createObjectURL(it.blob))}
+function url(it){return it.src||urls[it.id]||(urls[it.id]=URL.createObjectURL(it.blob))}
 
 /* ---------- add files ---------- */
 function addFiles(files){
@@ -157,9 +157,9 @@ function render(){
   list.forEach((it,idx)=>{
     const c=document.createElement('div');c.className='card';c.style.animationDelay=Math.min(idx*40,400)+'ms';
     const m=it.type==='image'?`<img src="${url(it)}" alt="" loading="lazy">`:`<video src="${url(it)}#t=0.1" muted loop playsinline preload="metadata"></video>`;
-    c.innerHTML=m+`<span class="badge">${it.type==='video'?'▶ Video':'Art'}</span><button class="del" aria-label="Delete">✕</button><div class="cap"><span></span><span>${new Date(it.date).toLocaleDateString()}</span></div>`;
+    c.innerHTML=m+`<span class="badge">${it.type==='video'?'▶ Video':'Art'}</span>${it.src?'':'<button class="del" aria-label="Delete">✕</button>'}<div class="cap"><span></span><span>${it.date?new Date(it.date).toLocaleDateString():''}</span></div>`;
     c.querySelector('.cap span').textContent=it.title;
-    c.querySelector('.del').onclick=e=>{e.stopPropagation();if(confirm('Delete this piece?')){items=items.filter(x=>x.id!==it.id);dbDel(it.id);render()}};
+    const dl=c.querySelector('.del');if(dl)dl.onclick=e=>{e.stopPropagation();if(confirm('Delete this piece?')){items=items.filter(x=>x.id!==it.id);dbDel(it.id);render()}};
     c.onclick=()=>openLB(list,idx);
     c.onmousemove=e=>{const r=c.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;c.style.transform=`perspective(700px) rotateY(${x*8}deg) rotateX(${-y*8}deg) scale(1.02)`;const v=c.querySelector('video');if(v&&v.paused)v.play().catch(()=>{})};
     c.onmouseleave=()=>{c.style.transform='';const v=c.querySelector('video');if(v)v.pause()};
@@ -193,7 +193,7 @@ $('#prev').onclick=()=>{cur=(cur-1+L.length)%L.length;show()};
 $('#next').onclick=()=>{cur=(cur+1)%L.length;show()};
 $('#close').onclick=()=>{lb.close()};
 lb.addEventListener('close',()=>{clearInterval(timer);timer=null;$('#slide').textContent='▶ Slideshow';stage.innerHTML=''});
-$('#rename').onclick=()=>{const it=L[cur];const t=prompt('Title',it.title);if(t){it.title=t;dbPut(it);$('#lbt').textContent=t;render()}};
+$('#rename').onclick=()=>{const it=L[cur];if(it.src)return;const t=prompt('Title',it.title);if(t){it.title=t;dbPut(it);$('#lbt').textContent=t;render()}};
 stage.addEventListener('wheel',e=>{if(!stage.querySelector('img'))return;e.preventDefault();z=Math.min(6,Math.max(.5,z*(e.deltaY<0?1.1:.9)));apply()},{passive:false});
 let drag=null;
 stage.addEventListener('pointerdown',e=>{if(e.target.tagName==='IMG'){drag={x:e.clientX-px,y:e.clientY-py};e.target.setPointerCapture(e.pointerId)}});
@@ -248,7 +248,17 @@ $('#themeBtn').onclick=()=>{
 };
 
 /* ---------- init ---------- */
-openDB().then(d=>{db=d;return dbAll()}).then(a=>{items=a.sort((x,y)=>y.date-x.date);render()});
+async function loadShared(){
+  try{
+    const r=await fetch('art/art.json',{cache:'no-cache'});
+    if(!r.ok)return [];
+    const list=await r.json();
+    return list.map((m,i)=>({id:'shared'+i,src:'art/'+m.file,title:m.title||m.file,date:Date.parse(m.date)||0,type:m.type||(/\.(mp4|webm|mov|m4v)$/i.test(m.file)?'video':'image')}));
+  }catch(e){return []}
+}
+Promise.all([loadShared(),openDB().then(d=>{db=d;return dbAll()})]).then(([shared,local])=>{
+  items=shared.concat(local.sort((x,y)=>y.date-x.date));render();
+});
 })();
 </script>
 </body>
